@@ -41,6 +41,28 @@ type NavPage struct {
 	Number int
 	Text   string
 	LeafID string
+	// Chunk is the unit's position (from 1) within its section's body when
+	// the unit is a chunk of that body, not a page of the document; 0 for a
+	// real page. Chunks share page numbers: a text document numbers each
+	// section by its position, so every chunk of a long section carries the
+	// same number, and two sections on one PDF page carry the same page.
+	Chunk int
+}
+
+// unitKey identifies a unit when gathering and scoring. A real page is
+// the same unit under every leaf that covers it, so overlapping leaves
+// read it once; a chunk belongs to its section alone.
+type unitKey struct {
+	leaf  string
+	chunk int
+	page  int
+}
+
+func keyOf(p NavPage) unitKey {
+	if p.Chunk > 0 {
+		return unitKey{leaf: p.LeafID, chunk: p.Chunk}
+	}
+	return unitKey{page: p.Number}
 }
 
 // LeafScore is the Judge's probability that a leaf holds what the
@@ -663,7 +685,7 @@ func (n *JudgeNavigator) Navigate(ctx context.Context, query string, leaves []Na
 	// better exists: a low-confidence best guess beats reading nothing.
 	// A page two overlapping leaves both cover is gathered once.
 	var pages []NavPage
-	seen := map[int]bool{}
+	seen := map[unitKey]bool{}
 	coarseCap := n.coarsePages()
 	for _, ls := range ranked {
 		if len(out.Selected) >= n.maxLeaves() || len(pages) >= coarseCap {
@@ -675,11 +697,11 @@ func (n *JudgeNavigator) Navigate(ctx context.Context, query string, leaves []Na
 		}
 		added := 0
 		for _, p := range ps {
-			if seen[p.Number] || len(pages) >= coarseCap {
+			p.LeafID = ls.Leaf.ID
+			if seen[keyOf(p)] || len(pages) >= coarseCap {
 				continue
 			}
-			seen[p.Number] = true
-			p.LeafID = ls.Leaf.ID
+			seen[keyOf(p)] = true
 			pages = append(pages, p)
 			added++
 		}
@@ -696,13 +718,13 @@ func (n *JudgeNavigator) Navigate(ctx context.Context, query string, leaves []Na
 	// ~150 tokens, so 120 of them is one request. Under SkimAll the heads
 	// are already scored, and the candidates are ordered by them.
 	if len(pages) > maxP && skimmed {
-		score := make(map[int]float64, len(heads))
+		score := make(map[unitKey]float64, len(heads))
 		for _, h := range heads {
-			score[h.Page.Number] = h.P
+			score[keyOf(h.Page)] = h.P
 		}
-		sort.SliceStable(pages, func(i, j int) bool { return score[pages[i].Number] > score[pages[j].Number] })
+		sort.SliceStable(pages, func(i, j int) bool { return score[keyOf(pages[i])] > score[keyOf(pages[j])] })
 		pages = pages[:maxP]
-		sort.Slice(pages, func(i, j int) bool { return pages[i].Number < pages[j].Number })
+		sortUnits(pages)
 	} else if len(pages) > maxP {
 		heads, u, r, err := n.rankPages(ctx, query, pages, n.headChars(), true)
 		if err != nil {
@@ -715,7 +737,7 @@ func (n *JudgeNavigator) Navigate(ctx context.Context, query string, leaves []Na
 		for _, h := range heads[:maxP] {
 			pages = append(pages, h.Page)
 		}
-		sort.Slice(pages, func(i, j int) bool { return pages[i].Number < pages[j].Number })
+		sortUnits(pages)
 	}
 	{
 		read := make([]NavStepPage, 0, len(pages))
@@ -771,9 +793,9 @@ func (n *JudgeNavigator) Navigate(ctx context.Context, query string, leaves []Na
 					return nil, fmt.Errorf("judgewalk: follow %q: %w", target.Title, err)
 				}
 				for _, p := range ps {
-					if !seen[p.Number] && len(refPages) < maxP {
-						seen[p.Number] = true
-						p.LeafID = target.ID
+					p.LeafID = target.ID
+					if !seen[keyOf(p)] && len(refPages) < maxP {
+						seen[keyOf(p)] = true
 						refPages = append(refPages, p)
 					}
 				}
@@ -804,23 +826,34 @@ func (n *JudgeNavigator) Navigate(ctx context.Context, query string, leaves []Na
 // page two leaves share kept under the first.
 func allLeafPages(ctx context.Context, leaves []NavLeaf, loadPages func(ctx context.Context, leaf NavLeaf) ([]NavPage, error)) ([]NavPage, error) {
 	var all []NavPage
-	seen := map[int]bool{}
+	seen := map[unitKey]bool{}
 	for _, l := range leaves {
 		ps, err := loadPages(ctx, l)
 		if err != nil {
 			return nil, fmt.Errorf("judgewalk: load %q: %w", l.Title, err)
 		}
 		for _, p := range ps {
-			if seen[p.Number] {
+			p.LeafID = l.ID
+			if seen[keyOf(p)] {
 				continue
 			}
-			seen[p.Number] = true
-			p.LeafID = l.ID
+			seen[keyOf(p)] = true
 			all = append(all, p)
 		}
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].Number < all[j].Number })
+	sortUnits(all)
 	return all, nil
+}
+
+// sortUnits puts units in document order: by page, then by position
+// within a section's body.
+func sortUnits(ps []NavPage) {
+	sort.SliceStable(ps, func(i, j int) bool {
+		if ps[i].Number != ps[j].Number {
+			return ps[i].Number < ps[j].Number
+		}
+		return ps[i].Chunk < ps[j].Chunk
+	})
 }
 
 // countTokens estimates a string's token count for packing batches.
@@ -947,16 +980,17 @@ func (s *JudgeWalkStrategy) Select(ctx context.Context, t *tree.Tree, query stri
 // evidence, best first, at most maxRunnerUps of them.
 func runnerUps(nav *NavResult) []PageScore {
 	type key struct {
-		leaf string
-		page int
+		leaf  string
+		page  int
+		chunk int
 	}
 	in := map[key]bool{}
 	for _, ev := range nav.Evidence {
-		in[key{ev.Page.LeafID, ev.Page.Number}] = true
+		in[key{ev.Page.LeafID, ev.Page.Number, ev.Page.Chunk}] = true
 	}
 	var out []PageScore
 	for _, ps := range nav.Pages {
-		k := key{ps.Page.LeafID, ps.Page.Number}
+		k := key{ps.Page.LeafID, ps.Page.Number, ps.Page.Chunk}
 		if in[k] {
 			continue
 		}
@@ -1334,7 +1368,7 @@ func chunkBody(body string, start, end, size int) []NavPage {
 		if page > end {
 			page = end
 		}
-		out[i] = NavPage{Number: page, Text: c}
+		out[i] = NavPage{Number: page, Text: c, Chunk: i + 1}
 	}
 	return out
 }

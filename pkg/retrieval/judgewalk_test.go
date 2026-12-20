@@ -367,3 +367,45 @@ func TestJudgeWalkUsesThePersistedTOCAndPages(t *testing.T) {
 		t.Errorf("fallback path: %v %+v", err, res)
 	}
 }
+
+// A text document has no pages: each section is numbered by its position
+// (ordinal), and its body is chunked into page-sized units. Every chunk of
+// one long section carries that section's number. The navigator must still
+// read every chunk — a contract with one long body holds its governing-law
+// clause far past the first 6,000 characters.
+func TestNavigateReadsEveryChunkOfALongSectionInATextDocument(t *testing.T) {
+	j, _ := navJudge("agreement", "governed by the laws of the State of Delaware")
+	s := NewJudgeWalkStrategy(j)
+	filler := strings.Repeat("The parties agree to the terms set out below.\n", 260) // ~12k chars
+	body := filler + "14. Governing Law. This Agreement shall be governed by the laws of the State of Delaware.\n" + strings.Repeat("Signature block.\n", 50)
+	s.PageLoader = mapLoader{"ref1": body}
+	tr := &tree.Tree{DocumentID: "d", Root: &tree.Section{ID: "root", Children: []*tree.Section{
+		{ID: "s1", Title: "Reseller Agreement", ContentRef: "ref1"},
+	}}}
+	res, err := s.SelectWithCost(context.Background(), tr, "Which state's law governs the agreement?", ContextBudget{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Confidence < 0.9 {
+		t.Fatalf("the governing-law chunk was never judged: best evidence p=%.2f (the navigator read only the section's first chunk)", res.Confidence)
+	}
+}
+
+// Two short sections on one PDF page are two units: the second must not
+// be dropped as "page already read" when both are gathered.
+func TestNavigateKeepsTwoSectionsThatShareAPage(t *testing.T) {
+	j, _ := navJudge("section", "indemnify the Reseller")
+	s := NewJudgeWalkStrategy(j)
+	s.PageLoader = mapLoader{"a": "5. Payment. Fees are due in 30 days.", "b": "6. Indemnity. The Company shall indemnify the Reseller."}
+	tr := &tree.Tree{DocumentID: "d", Root: &tree.Section{ID: "root", Children: []*tree.Section{
+		{ID: "s5", Title: "Section 5 Payment", PageStart: 4, PageEnd: 4, ContentRef: "a"},
+		{ID: "s6", Title: "Section 6 Indemnity", PageStart: 4, PageEnd: 4, ContentRef: "b"},
+	}}}
+	res, err := s.SelectWithCost(context.Background(), tr, "Who indemnifies whom?", ContextBudget{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.SelectedIDs) == 0 || res.SelectedIDs[0] != "s6" || res.Confidence < 0.9 {
+		t.Fatalf("selected %v p=%.2f: the indemnity section on the shared page was never judged", res.SelectedIDs, res.Confidence)
+	}
+}
