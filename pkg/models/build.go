@@ -29,7 +29,8 @@ func BuildClient(g Generative) (llmgate.Client, error) {
 	model := g.ResolvedIngestModel()
 	switch g.Provider {
 	case ProviderAnthropic:
-		return anthropic.New(anthropic.Config{APIKey: g.APIKey, Model: model, BaseURL: g.BaseURL})
+		return anthropic.New(anthropic.Config{APIKey: g.APIKey, Model: model, BaseURL: g.BaseURL,
+			Thinking: g.Thinking, Effort: g.Effort})
 	case ProviderOpenAI:
 		return openai.New(openai.Config{APIKey: g.APIKey, Model: model, BaseURL: g.BaseURL})
 	case ProviderOpenAICompatible:

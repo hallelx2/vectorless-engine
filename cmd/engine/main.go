@@ -511,6 +511,8 @@ func buildLLM(c config.LLMConfig) (llmgate.Client, error) {
 			Model:          c.Anthropic.Model,
 			ReasoningModel: c.Anthropic.ReasoningModel,
 			BaseURL:        c.Anthropic.BaseURL,
+			Thinking:       c.Anthropic.Thinking,
+			Effort:         c.Anthropic.Effort,
 		})
 	case "openai":
 		return openai.New(openai.Config{
@@ -570,6 +572,8 @@ func buildLLMFrom(c config.LLMConfig, provider, apiKey, baseURL, model string) (
 			Model:          model,
 			ReasoningModel: c.Anthropic.ReasoningModel,
 			BaseURL:        baseURL,
+			Thinking:       c.Anthropic.Thinking,
+			Effort:         c.Anthropic.Effort,
 		})
 	case "openai":
 		if model == "" {

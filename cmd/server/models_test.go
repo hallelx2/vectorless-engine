@@ -43,6 +43,8 @@ func TestEnvModelSettingsFromEnvironment(t *testing.T) {
 	t.Setenv("VLE_LLM_ANTHROPIC_API_KEY", "anthropic-env-key-0001")
 	t.Setenv("VLE_LLM_ANTHROPIC_BASE_URL", "https://api.z.ai/api/anthropic/v1")
 	t.Setenv("VLE_LLM_ANTHROPIC_MODEL", "glm-4.5-air")
+	t.Setenv("VLS_LLM_ANTHROPIC_THINKING", "disabled")
+	t.Setenv("VLE_LLM_ANTHROPIC_EFFORT", "low")
 	t.Setenv("VLS_LLM_ANSWER_MODEL", "glm-4.6")
 	t.Setenv("TYPESAFE_API_KEY", "typesafe-env-key-0001")
 	t.Setenv("VLS_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
@@ -52,7 +54,8 @@ func TestEnvModelSettingsFromEnvironment(t *testing.T) {
 	}
 	env := envModelSettings(cfg)
 	if env.Generative == nil || env.Generative.Provider != "anthropic" || env.Generative.BaseURL != "https://api.z.ai/api/anthropic/v1" ||
-		env.Generative.IngestModel != "glm-4.5-air" || env.Generative.AnswerModel != "glm-4.6" {
+		env.Generative.IngestModel != "glm-4.5-air" || env.Generative.AnswerModel != "glm-4.6" ||
+		env.Generative.Thinking != "disabled" || env.Generative.Effort != "low" {
 		t.Fatalf("generative = %+v", env.Generative)
 	}
 	if env.Judge == nil || env.Judge.APIKey != "typesafe-env-key-0001" {

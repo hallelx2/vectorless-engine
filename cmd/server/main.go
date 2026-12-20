@@ -629,7 +629,8 @@ func envModelSettings(cfg config.Config) models.Settings {
 	switch l.Driver {
 	case "anthropic":
 		if l.Anthropic.APIKey != "" {
-			g = &models.Generative{Provider: models.ProviderAnthropic, APIKey: l.Anthropic.APIKey, BaseURL: l.Anthropic.BaseURL, IngestModel: l.Anthropic.Model}
+			g = &models.Generative{Provider: models.ProviderAnthropic, APIKey: l.Anthropic.APIKey, BaseURL: l.Anthropic.BaseURL, IngestModel: l.Anthropic.Model,
+				Thinking: l.Anthropic.Thinking, Effort: l.Anthropic.Effort}
 		}
 	case "openai":
 		if l.OpenAI.APIKey != "" {
@@ -686,6 +687,8 @@ func buildLLM(c enginecfg.LLMConfig) (llmgate.Client, error) {
 			Model:          c.Anthropic.Model,
 			ReasoningModel: c.Anthropic.ReasoningModel,
 			BaseURL:        c.Anthropic.BaseURL,
+			Thinking:       c.Anthropic.Thinking,
+			Effort:         c.Anthropic.Effort,
 		})
 	case "openai":
 		return openai.New(openai.Config{
