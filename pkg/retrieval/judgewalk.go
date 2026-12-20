@@ -440,13 +440,12 @@ func (n *JudgeNavigator) leafQuestion(qk string) llmgate.Noul {
 	return llmgate.Noul{
 		Instructions: fmt.Sprintf(
 			"`question` is a question about a document. `%s` is one section of that "+
-				"document: its title, where it sits, and its page range. Would the "+
-				"information needed to answer the question be found in this section? Judge "+
-				"from what a section with this title, in this kind of document, contains — "+
-				"in a filing, figures live in the statements and their notes; in a contract, "+
-				"each term has its clause; in a paper, data and results have their sections. "+
-				"When the document has no headings, a title is only the first words of the "+
-				"text it covers.", qk),
+				"document's table of contents: its title, where it sits, and its page range. "+
+				"Would the information needed to answer the question be found in this "+
+				"section? Judge from what such a section of such a document contains: "+
+				"figures live in the statements and their notes, discussion of results in "+
+				"the MD&A, customers, competition and outlook in the business and risk "+
+				"sections.", qk),
 		Criteria: &llmgate.NoulCriteria{
 			True:  "This section is where a reader would look for the answer",
 			False: "The answer would not be in this section",
@@ -497,12 +496,11 @@ func (n *JudgeNavigator) pageQuestion(qk string, coarse bool) llmgate.Noul {
 		return llmgate.Noul{
 			Instructions: fmt.Sprintf(
 				"`question` is a question about a document. `%s.text` is the text of page "+
-					"`%s.page`. Does this page contain the specific information needed to "+
-					"answer the question — the figure, the clause, the definition, the finding, "+
-					"the statement, the table row? A page that only mentions the topic, or "+
-					"refers the reader elsewhere, does not.", qk, qk),
+					"`%s.page`. Does this page contain the specific facts or figures needed to "+
+					"answer the question — the number, the statement, the table row? A page that "+
+					"only mentions the topic, or refers the reader elsewhere, does not.", qk, qk),
 			Criteria: &llmgate.NoulCriteria{
-				True:  "The answer, or what it is derived from, is on this page",
+				True:  "The answer, or a figure it is computed from, is on this page",
 				False: "The page is about something else, or only mentions the topic",
 			},
 		}
