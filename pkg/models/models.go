@@ -83,6 +83,13 @@ type Generative struct {
 	// At most one is set; neither leaves the model's default.
 	ThinkingBudget *int   `json:"thinking_budget,omitempty"`
 	ThinkingLevel  string `json:"thinking_level,omitempty"`
+
+	// Thinking and Effort steer Claude (provider "anthropic" only).
+	// Thinking is "adaptive", "disabled" or "between_tools" (Sonnet 5.5's
+	// off switch); Effort is low, medium, high, xhigh or max. Empty leaves
+	// the model's default, which on every Claude 5.x model is to think.
+	Thinking string `json:"thinking,omitempty"`
+	Effort   string `json:"effort,omitempty"`
 }
 
 // JudgeSettings configures the Judge (TypeSafe Jev).
@@ -117,6 +124,19 @@ func (g Generative) ResolvedAnswerModel() string {
 
 // Validate reports whether g can be built.
 func (g Generative) Validate() error {
+	if g.Provider != ProviderAnthropic && (g.Thinking != "" || g.Effort != "") {
+		return fmt.Errorf("thinking and effort apply to anthropic only, not %s", g.Provider)
+	}
+	switch g.Thinking {
+	case "", "adaptive", "disabled", "between_tools":
+	default:
+		return fmt.Errorf("anthropic thinking %q is not one of adaptive, disabled, between_tools", g.Thinking)
+	}
+	switch g.Effort {
+	case "", "low", "medium", "high", "xhigh", "max":
+	default:
+		return fmt.Errorf("anthropic effort %q is not one of low, medium, high, xhigh, max", g.Effort)
+	}
 	switch g.Provider {
 	case ProviderAnthropic, ProviderOpenAI, ProviderGemini:
 		if strings.TrimSpace(g.APIKey) == "" {

@@ -430,13 +430,17 @@ type AnthropicBlock struct {
 	// https://api.z.ai/api/anthropic/v1 — so the same driver can drive a
 	// non-Anthropic model that speaks the Messages API.
 	//
-	// IMPORTANT: the value must include the API version segment (.../v1).
-	// The underlying client posts to "${base_url}/messages" (its built-in
-	// default is https://api.anthropic.com/v1), so a base_url WITHOUT /v1
-	// resolves to .../anthropic/messages — which z.ai answers with an
-	// HTTP 200 body {"code":500,"msg":"404 NOT_FOUND"} and the engine then
-	// reports the opaque "anthropic: no response".
+	// Either form works: https://api.z.ai/api/anthropic or the same with
+	// a trailing /v1, which the provider strips before the SDK adds it.
 	BaseURL string `yaml:"base_url"`
+	// Thinking is applied to every call: "adaptive", "disabled" or
+	// "between_tools" (Sonnet 5.5's off switch). Empty leaves the model's
+	// default, which on every Claude 5.x model is adaptive thinking. Hold
+	// it fixed across a benchmark so every system gets the same model.
+	Thinking string `yaml:"thinking"`
+	// Effort is applied to every call: low, medium, high, xhigh or max.
+	// Empty leaves the model's default.
+	Effort string `yaml:"effort"`
 }
 
 // OpenAIBlock configures the OpenAI provider.
@@ -1015,7 +1019,7 @@ func applyEnvOverrides(c *Config) {
 	}
 	// Anthropic-driver overrides. These let an operator point the
 	// anthropic driver at an Anthropic-compatible gateway (e.g. GLM via
-	// https://api.z.ai/api/anthropic/v1 — the /v1 is required; see
+	// https://api.z.ai/api/anthropic, with or without /v1; see
 	// AnthropicBlock.BaseURL) without baking the values into the
 	// config file or secret.
 	if v := os.Getenv("VLE_LLM_ANTHROPIC_API_KEY"); v != "" {
@@ -1026,6 +1030,12 @@ func applyEnvOverrides(c *Config) {
 	}
 	if v := os.Getenv("VLE_LLM_ANTHROPIC_MODEL"); v != "" {
 		c.LLM.Anthropic.Model = v
+	}
+	if v := os.Getenv("VLE_LLM_ANTHROPIC_THINKING"); v != "" {
+		c.LLM.Anthropic.Thinking = v
+	}
+	if v := os.Getenv("VLE_LLM_ANTHROPIC_EFFORT"); v != "" {
+		c.LLM.Anthropic.Effort = v
 	}
 	if v := os.Getenv("VLE_TLS_CERT_FILE"); v != "" {
 		c.Server.TLS.CertFile = v

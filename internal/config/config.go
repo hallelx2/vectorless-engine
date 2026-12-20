@@ -380,14 +380,21 @@ func applyEnvOverrides(c *Config) {
 		}
 	}
 	// Anthropic-compatible gateway overrides (e.g. GLM/Zhipu via
-	// https://api.z.ai/api/anthropic/v1 — the /v1 is required, the client
-	// posts to ${base}/messages): base URL + model, so the anthropic
-	// driver can run a non-Anthropic model without a secret edit.
+	// https://api.z.ai/api/anthropic, with or without /v1): base URL +
+	// model, so the anthropic driver can run a non-Anthropic model
+	// without a secret edit. Thinking and effort hold Claude's
+	// deliberation fixed (a benchmark sets VLS_LLM_ANTHROPIC_THINKING=disabled).
 	if v := firstEnv("VLS_LLM_ANTHROPIC_BASE_URL", "VLE_LLM_ANTHROPIC_BASE_URL"); v != "" {
 		c.Engine.LLM.Anthropic.BaseURL = v
 	}
 	if v := firstEnv("VLS_LLM_ANTHROPIC_MODEL", "VLE_LLM_ANTHROPIC_MODEL"); v != "" {
 		c.Engine.LLM.Anthropic.Model = v
+	}
+	if v := firstEnv("VLS_LLM_ANTHROPIC_THINKING", "VLE_LLM_ANTHROPIC_THINKING"); v != "" {
+		c.Engine.LLM.Anthropic.Thinking = v
+	}
+	if v := firstEnv("VLS_LLM_ANTHROPIC_EFFORT", "VLE_LLM_ANTHROPIC_EFFORT"); v != "" {
+		c.Engine.LLM.Anthropic.Effort = v
 	}
 	// The Judge (TypeSafe). The engine's own loader reads these; the
 	// server's did not, so a deployed server could only take the key from
