@@ -756,10 +756,13 @@ func (p *Pipeline) parse(ctx context.Context, parsers *parser.Registry, pl Paylo
 	parsed, perr := parsers.Parse(ctx, pl.ContentType, pl.Filename, rc)
 	if perr != nil {
 		// Classify the failure so the queue stops wasting retries on inputs
-		// that can never succeed. A parse TIMEOUT or a context cancellation is
-		// transient — the same document may parse on a less-loaded attempt — so
-		// it stays an ordinary (retryable) error. Everything else from the
-		// parser is deterministic on these bytes (encrypted PDF that won't open
+		// that can never succeed. A context cancellation (the worker shutting
+		// down) is transient, so it stays an ordinary (retryable) error. The
+		// parser's own deadline is not: parses no longer queue behind a shared
+		// lock, so a timeout is a property of the document, and the timed-out
+		// parse cannot be interrupted — each retry left one more goroutine
+		// spinning a core (#105). Everything else from the parser is
+		// deterministic on these bytes (encrypted PDF that won't open
 		// with the empty password, a backend-rejected/malformed structure, a
 		// scanned image with no extractable text): retrying only re-derives the
 		// same failure, so mark it permanent and dead-letter it immediately.
@@ -771,18 +774,18 @@ func (p *Pipeline) parse(ctx context.Context, parsers *parser.Registry, pl Paylo
 	return parsed, nil
 }
 
-// isTransientParseErr reports whether a parser error is worth retrying. Parse
-// timeouts and context cancellations are load-dependent (a complex document may
-// finish within budget on a quieter attempt), so they are transient. A genuine
-// structural rejection is not.
+// isTransientParseErr reports whether a parser error is worth retrying: only
+// a context cancellation or deadline from the caller, which says nothing about
+// the document. The parser's own "parse exceeded" deadline is permanent, as
+// ingest.parse_timeout_seconds documents (#105).
 func isTransientParseErr(err error) bool {
+	if strings.Contains(err.Error(), "parse exceeded") {
+		return false
+	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return true
 	}
-	// The PDF parser's own deadline wrapper formats a plain (unwrapped) message
-	// when its internal timer fires, so match it textually as a fallback.
-	msg := err.Error()
-	return strings.Contains(msg, "parse exceeded") || strings.Contains(msg, "parse cancelled")
+	return strings.Contains(err.Error(), "parse cancelled")
 }
 
 // getSourceWithRetry fetches a freshly-uploaded object, tolerating the
