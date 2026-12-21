@@ -35,7 +35,7 @@ engine:
       initial: 8
       max: 64
   retrieval:
-    strategy: "judgewalk"  # falls back to treewalk while no TypeSafe key is set
+    strategy: "judgewalk"  # falls back to treewalk while no Judge (TypeSafe key or llm.judge.driver: gemini) is set
     answer:
       max_answer_tokens: 1200
     replay:

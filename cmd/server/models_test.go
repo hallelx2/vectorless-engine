@@ -80,3 +80,23 @@ func TestEnvOpenAICompatible(t *testing.T) {
 		t.Fatalf("generative = %+v", env.Generative)
 	}
 }
+
+func TestEnvSelectsGeminiDecisionAsTheJudge(t *testing.T) {
+	t.Setenv("VLS_DATABASE_URL", "postgres://x@localhost/x")
+	// A TypeSafe key left in the environment must not win over an explicit
+	// driver: that is how a run meant for Gemini would quietly use Jev.
+	t.Setenv("TYPESAFE_API_KEY", "typesafe-env-key-0001")
+	t.Setenv("VLS_LLM_JUDGE_DRIVER", "gemini")
+	t.Setenv("VLS_LLM_JUDGE_GEMINI_PROJECT", "vectorless-prod")
+	t.Setenv("VLS_LLM_JUDGE_GEMINI_LOCATION", "us")
+	t.Setenv("VLS_LLM_JUDGE_GEMINI_PRIORITY", "true")
+	cfg, err := config.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := envModelSettings(cfg)
+	j := env.Judge
+	if j == nil || j.Provider != models.JudgeGemini || j.Project != "vectorless-prod" || j.Location != "us" || !j.Priority || j.APIKey != "" {
+		t.Fatalf("judge = %+v", j)
+	}
+}

@@ -345,6 +345,7 @@ func applyEnvOverrides(c *Config) {
 		c.Engine.LLM.Gemini.APIKey = v
 	}
 	enginecfg.ApplyVertexEnv(&c.Engine.LLM.Vertex, "VLS_", "VLE_")
+	enginecfg.ApplyJudgeEnv(&c.Engine.LLM.Judge, "VLS_", "VLE_")
 	if v := firstEnv("VLS_STORAGE_DRIVER", "VLE_STORAGE_DRIVER"); v != "" {
 		c.Engine.Storage.Driver = v
 	}

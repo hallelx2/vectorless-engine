@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hallelx2/llmgate"
+	geminijudge "github.com/hallelx2/llmgate/judge/gemini"
 	"github.com/hallelx2/llmgate/judge/typesafe"
 	"github.com/hallelx2/llmgate/provider/anthropic"
 	"github.com/hallelx2/llmgate/provider/gemini"
@@ -56,13 +57,31 @@ func BuildClient(g Generative) (llmgate.Client, error) {
 	return nil, fmt.Errorf("unknown provider %q", g.Provider)
 }
 
-// BuildJudge constructs a bare TypeSafe Judge. The server wraps it with
-// its limiter and retries through Options.BuildJudge.
+// BuildJudge constructs a bare Judge, TypeSafe or Gemini Decision. The
+// server wraps it with its limiter and retries through Options.BuildJudge.
 func BuildJudge(j JudgeSettings) (llmgate.Judge, error) {
 	if err := j.Validate(); err != nil {
 		return nil, err
 	}
+	if j.ResolvedProvider() == JudgeGemini {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return geminijudge.New(ctx, GeminiJudgeConfig(j))
+	}
 	return typesafe.New(typesafe.Config{APIKey: j.APIKey, BaseURL: j.BaseURL, Model: j.Model})
+}
+
+// GeminiJudgeConfig maps settings onto the Gemini Decision judge's config,
+// so the server's own builder (which adds a request logger) and BuildJudge
+// cannot drift apart.
+func GeminiJudgeConfig(j JudgeSettings) geminijudge.Config {
+	return geminijudge.Config{
+		Project:      j.Project,
+		Location:     j.Location,
+		Model:        j.Model,
+		Priority:     j.Priority,
+		QuotaProject: j.QuotaProject,
+	}
 }
 
 // CheckResult is one provider's answer to a connection test.

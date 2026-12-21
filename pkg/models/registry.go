@@ -168,9 +168,12 @@ func (r *Registry) Status() Status {
 	}
 	st.Judge = JudgeStatus{Source: s.judgeSource, EnvAvailable: r.opts.Env.Judge != nil, Configured: s.judgeClient != nil}
 	if s.judge != nil {
+		st.Judge.Provider = s.judge.ResolvedProvider()
 		st.Judge.BaseURL = s.judge.BaseURL
 		st.Judge.Model = s.judge.Model
 		st.Judge.KeyHint = keyHint(s.judge.APIKey)
+		st.Judge.Project = s.judge.Project
+		st.Judge.Location = s.judge.Location
 	}
 	if s.judgeErr != nil {
 		st.Judge.Error = s.judgeErr.Error()
