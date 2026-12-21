@@ -400,10 +400,18 @@ type ConcurrencyBlock struct {
 	Max     int `yaml:"max"`
 }
 
-// JudgeBlock configures the Judge. Only TypeSafe is supported today; the
-// Judge is enabled exactly when an API key is present.
+// JudgeBlock configures the Judge: TypeSafe's Jev, or Google's Gemini
+// Decision 2 on the Decisions API.
 type JudgeBlock struct {
+	// Driver selects the Judge: "typesafe", "gemini", or "none". Empty
+	// keeps the original rule: TypeSafe when its API key is present, no
+	// Judge otherwise.
+	Driver string `yaml:"driver"`
+
 	TypeSafe TypeSafeBlock `yaml:"typesafe"`
+
+	// Gemini configures Gemini Decision 2 (driver "gemini").
+	Gemini GeminiDecisionBlock `yaml:"gemini"`
 
 	// Threshold is the Noul probability at or above which a Judge answer
 	// counts as yes. Zero selects the builder's default (0.5).
@@ -417,6 +425,40 @@ type TypeSafeBlock struct {
 	BaseURL string `yaml:"base_url"`
 	// Model overrides the model alias. Empty = the provider's default.
 	Model string `yaml:"model"`
+}
+
+// GeminiDecisionBlock configures Gemini Decision 2 as the Judge. Like the
+// vertex driver it needs no API key: calls authenticate with Application
+// Default Credentials (or GOOGLE_OAUTH_ACCESS_TOKEN) and bill the project.
+type GeminiDecisionBlock struct {
+	// Project is the billed Google Cloud project. Empty falls back to
+	// GOOGLE_CLOUD_PROJECT, then to the credentials' own project.
+	Project string `yaml:"project"`
+	// Location is the Decisions API multi-region: "us" (default), "eu" or
+	// "global".
+	Location string `yaml:"location"`
+	// Model overrides the model. Empty = gemini-decision-2.
+	Model string `yaml:"model"`
+	// Priority routes calls on Priority PayGo: 1.8x the price, and less
+	// often refused with 429 when shared capacity is short.
+	Priority bool `yaml:"priority"`
+	// QuotaProject is sent as X-Goog-User-Project, which user (gcloud)
+	// credentials need. A VM's service account does not.
+	QuotaProject string `yaml:"quota_project"`
+}
+
+// JudgeDriver reports the Judge the block selects: "typesafe", "gemini" or
+// "none", resolving the empty driver by the original rule.
+func (b JudgeBlock) JudgeDriver() string {
+	switch b.Driver {
+	case "":
+		if b.TypeSafe.APIKey != "" {
+			return "typesafe"
+		}
+		return "none"
+	default:
+		return b.Driver
+	}
 }
 
 // AnthropicBlock configures the Anthropic provider.
@@ -981,6 +1023,7 @@ func applyEnvOverrides(c *Config) {
 	if v := firstEnv("VLE_TYPESAFE_API_KEY", "VLS_TYPESAFE_API_KEY", "TYPESAFE_API_KEY"); v != "" {
 		c.LLM.Judge.TypeSafe.APIKey = v
 	}
+	applyJudgeEnv(&c.LLM.Judge, "VLE_")
 	// Accept both VLE_-prefixed and bare QSTASH_* env vars. The bare
 	// names match what the Upstash console documents and what the
 	// dashboard already uses, so ops can set them once for both
@@ -1355,6 +1398,19 @@ func (c Config) Validate() error {
 		return fmt.Errorf("unknown llm.driver: %q", c.LLM.Driver)
 	}
 
+	switch c.LLM.Judge.Driver {
+	case "", "none", "gemini":
+	case "typesafe":
+		if c.LLM.Judge.TypeSafe.APIKey == "" {
+			// Unlike a chat key, a missing Judge key does not fail lazily:
+			// the engine would boot without a Judge and quietly run every
+			// judgement on the generative path.
+			return errors.New("llm.judge.driver=typesafe needs llm.judge.typesafe.api_key (or TYPESAFE_API_KEY)")
+		}
+	default:
+		return fmt.Errorf("unknown llm.judge.driver: %q (typesafe, gemini or none)", c.LLM.Judge.Driver)
+	}
+
 	switch c.Retrieval.Strategy {
 	case "auto", "single-pass", "chunked-tree", "agentic", "treewalk", "judgewalk":
 	default:
@@ -1501,6 +1557,43 @@ func applyVertexEnv(v *VertexBlock, prefixes ...string) {
 	}
 }
 
+// applyJudgeEnv reads the Judge driver and the Gemini Decision block from
+// <prefix>LLM_JUDGE_DRIVER and <prefix>LLM_JUDGE_GEMINI_* — PROJECT,
+// LOCATION, MODEL, PRIORITY, QUOTA_PROJECT.
+func applyJudgeEnv(j *JudgeBlock, prefixes ...string) {
+	get := func(name string) string {
+		names := make([]string, 0, len(prefixes))
+		for _, p := range prefixes {
+			names = append(names, p+"LLM_JUDGE_"+name)
+		}
+		return firstEnv(names...)
+	}
+	if s := get("DRIVER"); s != "" {
+		j.Driver = s
+	}
+	if s := get("GEMINI_PROJECT"); s != "" {
+		j.Gemini.Project = s
+	}
+	if s := get("GEMINI_LOCATION"); s != "" {
+		j.Gemini.Location = s
+	}
+	if s := get("GEMINI_MODEL"); s != "" {
+		j.Gemini.Model = s
+	}
+	if s := get("GEMINI_PRIORITY"); s != "" {
+		if b, err := strconv.ParseBool(s); err == nil {
+			j.Gemini.Priority = b
+		}
+	}
+	if s := get("GEMINI_QUOTA_PROJECT"); s != "" {
+		j.Gemini.QuotaProject = s
+	}
+}
+
 // ApplyVertexEnv is applyVertexEnv for the server's config layer, which
 // reads VLS_ before VLE_.
 func ApplyVertexEnv(v *VertexBlock, prefixes ...string) { applyVertexEnv(v, prefixes...) }
+
+// ApplyJudgeEnv is applyJudgeEnv for the server's config layer, which
+// reads VLS_ before VLE_.
+func ApplyJudgeEnv(j *JudgeBlock, prefixes ...string) { applyJudgeEnv(j, prefixes...) }

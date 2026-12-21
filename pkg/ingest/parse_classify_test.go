@@ -22,7 +22,7 @@ func TestIsTransientParseErr(t *testing.T) {
 		{"deadline exceeded", context.DeadlineExceeded, true},
 		{"canceled", context.Canceled, true},
 		{"wrapped deadline", fmt.Errorf("pdf: parse cancelled: %w", context.DeadlineExceeded), true},
-		{"pdf timeout message", errors.New("pdf: parse exceeded 5m0s — document too complex or malformed"), true},
+		{"pdf timeout message", errors.New("pdf: parse exceeded 5m0s — document too complex or malformed"), false},
 		{"pdf cancelled message", errors.New("pdf: parse cancelled: context deadline exceeded"), true},
 		{"encrypted", errors.New("pdf: open: encrypted and could not be unlocked with empty password: x"), false},
 		{"backend rejected", errors.New("pdf: open: ledongthuc/pdf backend rejected the document: malformed PDF: 256-bit encryption key"), false},

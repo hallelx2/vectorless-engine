@@ -64,7 +64,7 @@ the final answer.
 
 ### `judgewalk` (production since 2026-10-06)
 
-Reported as `navigate` in API responses. Needs a Judge (`llm.judge.typesafe`).
+Reported as `navigate` in API responses. Needs a Judge: `llm.judge.typesafe` (Jev), or `llm.judge.driver: gemini` (Gemini Decision 2).
 
 1. Jev ranks the tree's leaves against the question, up to 120 leaves per
    request.

@@ -23,6 +23,7 @@ import (
 	"github.com/hallelx2/vectorless-engine/pkg/models"
 
 	"github.com/hallelx2/llmgate"
+	geminijudge "github.com/hallelx2/llmgate/judge/gemini"
 	"github.com/hallelx2/llmgate/judge/typesafe"
 	"github.com/hallelx2/llmgate/middleware/limit"
 	"github.com/hallelx2/llmgate/middleware/retry"
@@ -426,11 +427,6 @@ func modelFor(c config.LLMConfig) string {
 	return ""
 }
 
-// buildJudge returns the configured Judge, or nil when llm.judge has
-// no API key. Retries share the same schedule as every other provider
-// call; a Judge request that fails past them is handled by the TOC
-// builder, which keeps extraction's pages rather than degrading
-// silently (HAL-1369).
 // newLimiter builds one adaptive limiter for a provider and logs every
 // change it makes: a throttled run must be visible, never silent.
 func newLimiter(name string, c config.ConcurrencyBlock, logger *slog.Logger) *limit.Limiter {
@@ -447,28 +443,56 @@ func newLimiter(name string, c config.ConcurrencyBlock, logger *slog.Logger) *li
 	})
 }
 
+// buildJudge returns the configured Judge (TypeSafe Jev or Gemini
+// Decision), or nil when llm.judge selects none. Retries share the same
+// schedule as every other provider call; a Judge request that fails past
+// them is handled by the TOC builder, which keeps extraction's pages
+// rather than degrading silently (HAL-1369).
 func buildJudge(c config.JudgeBlock, lim *limit.Limiter, logger *slog.Logger) (llmgate.Judge, error) {
-	if c.TypeSafe.APIKey == "" {
+	var j llmgate.Judge
+	switch c.JudgeDriver() {
+	case "none":
 		return nil, nil
-	}
-	j, err := typesafe.New(typesafe.Config{
-		APIKey:    c.TypeSafe.APIKey,
-		BaseURL:   c.TypeSafe.BaseURL,
-		Model:     c.TypeSafe.Model,
-		OnRequest: judgeRequestLogger(logger),
-	})
-	if err != nil {
-		return nil, err
-	}
-	// Open the connection and build the guard's tokenizer now, so the
-	// first query after boot does not pay for either.
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := j.Warm(ctx); err != nil {
-			logger.Warn("judge: warm-up failed; the first request will open its own connection", "err", err)
+	case "typesafe":
+		tj, err := typesafe.New(typesafe.Config{
+			APIKey:    c.TypeSafe.APIKey,
+			BaseURL:   c.TypeSafe.BaseURL,
+			Model:     c.TypeSafe.Model,
+			OnRequest: judgeRequestLogger(logger),
+		})
+		if err != nil {
+			return nil, err
 		}
-	}()
+		// Open the connection and build the guard's tokenizer now, so the
+		// first query after boot does not pay for either.
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := tj.Warm(ctx); err != nil {
+				logger.Warn("judge: warm-up failed; the first request will open its own connection", "err", err)
+			}
+		}()
+		j = tj
+	case "gemini":
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		gj, err := geminijudge.New(ctx, geminijudge.Config{
+			Project:      c.Gemini.Project,
+			Location:     c.Gemini.Location,
+			Model:        c.Gemini.Model,
+			Priority:     c.Gemini.Priority,
+			QuotaProject: c.Gemini.QuotaProject,
+			OnRequest:    geminiRequestLogger(logger),
+		})
+		if err != nil {
+			return nil, err
+		}
+		logger.Info("judge: Gemini Decision",
+			"model", gj.Model(), "project", gj.Project(), "location", gj.Location(), "priority", c.Gemini.Priority)
+		j = gj
+	default:
+		return nil, fmt.Errorf("unknown llm.judge.driver %q", c.Driver)
+	}
 	// The limiter sits inside retry: each attempt takes a slot, and the
 	// failure that triggers a retry has already narrowed the limit.
 	return retry.NewJudge(retry.Config{MaxRetries: 3})(limit.Judge(lim)(j)), nil
@@ -500,6 +524,19 @@ func judgeRequestLogger(logger *slog.Logger) func(typesafe.RequestTrace) {
 			return
 		}
 		logger.Debug("judge: request", attrs...)
+	}
+}
+
+// geminiRequestLogger is judgeRequestLogger for the Gemini Decision
+// judge, whose trace carries the same fields.
+func geminiRequestLogger(logger *slog.Logger) func(geminijudge.RequestTrace) {
+	log := judgeRequestLogger(logger)
+	return func(tr geminijudge.RequestTrace) {
+		log(typesafe.RequestTrace{
+			Model: tr.Model, Questions: tr.Questions, StateBytes: tr.StateBytes, BodyBytes: tr.BodyBytes,
+			Prepare: tr.Prepare, Connect: tr.Connect, ConnReused: tr.ConnReused, FirstByte: tr.FirstByte,
+			Total: tr.Total, StatusCode: tr.StatusCode, InputTokens: tr.InputTokens, Err: tr.Err,
+		})
 	}
 }
 

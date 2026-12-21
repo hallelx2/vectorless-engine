@@ -92,11 +92,45 @@ type Generative struct {
 	Effort   string `json:"effort,omitempty"`
 }
 
-// JudgeSettings configures the Judge (TypeSafe Jev).
+// Judge providers. An empty provider is TypeSafe, which is what every
+// settings document stored before Gemini Decision existed means.
+const (
+	JudgeTypeSafe = "typesafe"
+	// JudgeGemini is Google's Gemini Decision 2 on the Decisions API. Like
+	// the vertex generative provider it takes no API key: calls
+	// authenticate with Application Default Credentials and bill Project.
+	JudgeGemini = "gemini"
+)
+
+// JudgeSettings configures the Judge: TypeSafe Jev or Gemini Decision.
 type JudgeSettings struct {
+	// Provider is "typesafe" (also when empty) or "gemini".
+	Provider string `json:"provider,omitempty"`
+
+	// TypeSafe.
 	APIKey  string `json:"api_key,omitempty"`
 	BaseURL string `json:"base_url,omitempty"`
-	Model   string `json:"model,omitempty"`
+
+	// Model overrides the provider's default model (jev-latest,
+	// gemini-decision-2).
+	Model string `json:"model,omitempty"`
+
+	// Gemini Decision. Project empty uses GOOGLE_CLOUD_PROJECT or the
+	// credentials' project; Location is us (default), eu or global;
+	// Priority routes calls on Priority PayGo; QuotaProject is sent as
+	// X-Goog-User-Project, which user credentials need.
+	Project      string `json:"project,omitempty"`
+	Location     string `json:"location,omitempty"`
+	Priority     bool   `json:"priority,omitempty"`
+	QuotaProject string `json:"quota_project,omitempty"`
+}
+
+// ResolvedProvider is Provider with the empty value read as TypeSafe.
+func (j JudgeSettings) ResolvedProvider() string {
+	if j.Provider == "" {
+		return JudgeTypeSafe
+	}
+	return j.Provider
 }
 
 // Settings is the stored document: what the administrator entered.
@@ -178,10 +212,22 @@ func (g Generative) Validate() error {
 
 // Validate reports whether j can be built.
 func (j JudgeSettings) Validate() error {
-	if strings.TrimSpace(j.APIKey) == "" {
-		return errors.New("the TypeSafe Jev structure model needs an API key")
+	switch j.ResolvedProvider() {
+	case JudgeTypeSafe:
+		if strings.TrimSpace(j.APIKey) == "" {
+			return errors.New("the TypeSafe Jev structure model needs an API key")
+		}
+		return validateURL("TypeSafe base URL", j.BaseURL)
+	case JudgeGemini:
+		switch j.Location {
+		case "", "us", "eu", "global":
+		default:
+			return fmt.Errorf("Gemini Decision location must be us, eu or global, got %q", j.Location)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown structure model provider %q (typesafe or gemini)", j.Provider)
 	}
-	return validateURL("TypeSafe base URL", j.BaseURL)
 }
 
 func validateURL(what, raw string) error {
@@ -282,6 +328,9 @@ type GenerativeStatus struct {
 type JudgeStatus struct {
 	Configured   bool   `json:"configured"`
 	Source       Source `json:"source"`
+	Provider     string `json:"provider,omitempty"`
+	Project      string `json:"project,omitempty"`
+	Location     string `json:"location,omitempty"`
 	BaseURL      string `json:"base_url,omitempty"`
 	Model        string `json:"model,omitempty"`
 	KeyHint      string `json:"key_hint,omitempty"`
@@ -330,7 +379,10 @@ func (u Update) apply(stored Settings) (Settings, error) {
 	}
 	if u.Judge != nil {
 		j := trimJudge(*u.Judge)
-		if j.APIKey == "" && out.Judge != nil {
+		// A key is kept only for the same provider: switching to Gemini
+		// Decision must not carry a TypeSafe key along, and switching back
+		// must not invent one.
+		if j.APIKey == "" && out.Judge != nil && out.Judge.ResolvedProvider() == j.ResolvedProvider() {
 			j.APIKey = out.Judge.APIKey
 		}
 		if err := j.Validate(); err != nil {
@@ -367,8 +419,13 @@ func copyInt(p *int) *int {
 
 func trimJudge(j JudgeSettings) JudgeSettings {
 	return JudgeSettings{
-		APIKey:  strings.TrimSpace(j.APIKey),
-		BaseURL: strings.TrimRight(strings.TrimSpace(j.BaseURL), "/"),
-		Model:   strings.TrimSpace(j.Model),
+		Provider:     strings.TrimSpace(strings.ToLower(j.Provider)),
+		APIKey:       strings.TrimSpace(j.APIKey),
+		BaseURL:      strings.TrimRight(strings.TrimSpace(j.BaseURL), "/"),
+		Model:        strings.TrimSpace(j.Model),
+		Project:      strings.TrimSpace(j.Project),
+		Location:     strings.TrimSpace(strings.ToLower(j.Location)),
+		Priority:     j.Priority,
+		QuotaProject: strings.TrimSpace(j.QuotaProject),
 	}
 }

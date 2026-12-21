@@ -144,8 +144,12 @@ github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.2 h1:8Tjv8EJ+pM1xP8mK6egEbD1OgnV
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.2/go.mod h1:pkJQ2tZHJ0aFOVEEot6oZmaVEZcRme73eIFmhiVuRWs=
 github.com/hallelx2/llmgate v0.5.1-0.20261220151351-5e8d145c9c17 h1:fsBJ662BANcP86Eb9ickE/dLSuhOdIOLzyI4RyvD3Kc=
 github.com/hallelx2/llmgate v0.5.1-0.20261220151351-5e8d145c9c17/go.mod h1:QhvOhygzfM3503Vy2ln1fPu8ZL5OX4/pSzzAn2nb/dg=
+github.com/hallelx2/llmgate v0.5.1-0.20261221111140-f27822bc7cf0 h1:56c/hzWgV0KwtFtJSr7WNL/BTOVI89UwhbfNNFMrKck=
+github.com/hallelx2/llmgate v0.5.1-0.20261221111140-f27822bc7cf0/go.mod h1:QhvOhygzfM3503Vy2ln1fPu8ZL5OX4/pSzzAn2nb/dg=
 github.com/hallelx2/pdftable v0.4.0 h1:ldF8qQrUbejWsbB/JSIqliEXF2jF8z8kjEsbKS8r2BU=
 github.com/hallelx2/pdftable v0.4.0/go.mod h1:pxNlc4D43wjzis7M6EfgQZvHOsQ4okggm+xqUu+OokI=
+github.com/hallelx2/pdftable v0.4.1-0.20261220190818-93c5b726c5b9 h1:UZv3EIv6CFUTLIOly/SbedrR/2vDxZeS+OUO7TGrsLg=
+github.com/hallelx2/pdftable v0.4.1-0.20261220190818-93c5b726c5b9/go.mod h1:pxNlc4D43wjzis7M6EfgQZvHOsQ4okggm+xqUu+OokI=
 github.com/hhrutter/lzw v1.0.0 h1:laL89Llp86W3rRs83LvKbwYRx6INE8gDn0XNb1oXtm0=
 github.com/hhrutter/lzw v1.0.0/go.mod h1:2HC6DJSn/n6iAZfgM3Pg+cP1KxeWc3ezG8bBqW5+WEo=
 github.com/hhrutter/pkcs7 v0.2.2 h1:xMoifoVWah1LNym3C0pomEiLmyJyVIBXt/8oTPyPz+8=

@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/hallelx2/pdftable"
@@ -251,19 +250,12 @@ func runParseWithDeadline(ctx context.Context, timeout time.Duration, work func(
 	}
 }
 
-// pdftableOpenMu serializes pdftable.OpenBytes. pdftable mutates package-level
-// state while opening a document and is not safe for concurrent callers — the
-// race detector flags concurrent OpenBytes calls, and this is real in
-// production because ingest workers parse documents in parallel. Serializing
-// just the open (the only racing call) keeps correctness at a small cost.
-// Stopgap: the proper fix is to make pdftable itself concurrency-safe
-// (tracked in the Foundational Libraries project).
-var pdftableOpenMu sync.Mutex
-
-// openPDFBytes is the concurrency-safe wrapper around pdftable.OpenBytes.
+// openPDFBytes opens a document. pdftable is safe for concurrent use since
+// 93c5b72 (its lazily built tables are built once), so documents parse in
+// parallel with no lock here. The lock this replaced was held for a whole
+// document, so one parse that never ended stalled every PDF behind it
+// (#105).
 func openPDFBytes(b []byte) (pdftable.Document, error) {
-	pdftableOpenMu.Lock()
-	defer pdftableOpenMu.Unlock()
 	return pdftable.OpenBytes(b)
 }
 
@@ -1143,14 +1135,6 @@ type pdfRow struct {
 // Once pdftable bundles standard-14 AFM metrics (v0.4.x goal) we can
 // swap back to its Words() output.
 func extractPDFRows(doc pdftable.Document) ([]pdfRow, error) {
-	// pdftable's Words() mutates the same package-level state as OpenBytes
-	// (see pdftableOpenMu) — it is not safe for concurrent callers, and
-	// ingest workers parse documents in parallel. Serialize it too until
-	// pdftable itself is made concurrency-safe. (Proper fix tracked in the
-	// Foundational Libraries project.)
-	pdftableOpenMu.Lock()
-	defer pdftableOpenMu.Unlock()
-
 	numPages := doc.NumPages()
 	var out []pdfRow
 
@@ -1866,12 +1850,7 @@ func safeExtractTables(page pdftable.Page, settings pdftable.TableSettings, page
 				done <- result{}
 			}
 		}()
-		// pdftable mutates package-level state during table extraction too,
-		// not just OpenBytes — serialize it on the same mutex. Stopgap until
-		// pdftable is made concurrency-safe (HAL-118).
-		pdftableOpenMu.Lock()
 		t, err := page.ExtractTables(settings)
-		pdftableOpenMu.Unlock()
 		done <- result{tables: t, err: err}
 	}()
 

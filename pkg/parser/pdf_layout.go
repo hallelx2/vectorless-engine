@@ -26,11 +26,6 @@ func PDFLayout(b []byte) (*pincite.Layout, error) {
 		return nil, fmt.Errorf("pdf layout: open: %w", err)
 	}
 
-	// Words() shares pdftable's package-level state with OpenBytes; see
-	// pdftableOpenMu.
-	pdftableOpenMu.Lock()
-	defer pdftableOpenMu.Unlock()
-
 	wopts := pdftable.WordOpts{
 		XTolerance:        3,
 		XToleranceRatio:   0.15,

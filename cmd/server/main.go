@@ -32,6 +32,7 @@ import (
 	"github.com/hallelx2/vectorless-engine/pkg/reqtiming"
 
 	"github.com/hallelx2/llmgate"
+	geminijudge "github.com/hallelx2/llmgate/judge/gemini"
 	"github.com/hallelx2/llmgate/judge/typesafe"
 	"github.com/hallelx2/llmgate/middleware/limit"
 	"github.com/hallelx2/llmgate/middleware/retry"
@@ -564,30 +565,60 @@ func newLimiter(name string, c enginecfg.ConcurrencyBlock, logger *slog.Logger) 
 // TOC builder, which keeps extraction's pages rather than degrading
 // silently (HAL-1369). The registry calls it again on every change.
 func buildJudge(c models.JudgeSettings, lim *limit.Limiter, logger *slog.Logger) (llmgate.Judge, error) {
-	if c.APIKey == "" {
-		return nil, errors.New("no TypeSafe API key")
-	}
-	j, err := typesafe.New(typesafe.Config{
-		APIKey:    c.APIKey,
-		BaseURL:   c.BaseURL,
-		Model:     c.Model,
-		OnRequest: judgeRequestLogger(logger),
-	})
-	if err != nil {
+	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	// Open the connection and build the guard's tokenizer now, so the
-	// first query after boot does not pay for either.
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	var j llmgate.Judge
+	switch c.ResolvedProvider() {
+	case models.JudgeGemini:
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := j.Warm(ctx); err != nil {
-			logger.Warn("judge: warm-up failed; the first request will open its own connection", "err", err)
+		gc := models.GeminiJudgeConfig(c)
+		gc.OnRequest = geminiRequestLogger(logger)
+		gj, err := geminijudge.New(ctx, gc)
+		if err != nil {
+			return nil, err
 		}
-	}()
+		logger.Info("judge: Gemini Decision",
+			"model", gj.Model(), "project", gj.Project(), "location", gj.Location(), "priority", c.Priority)
+		j = gj
+	default:
+		tj, err := typesafe.New(typesafe.Config{
+			APIKey:    c.APIKey,
+			BaseURL:   c.BaseURL,
+			Model:     c.Model,
+			OnRequest: judgeRequestLogger(logger),
+		})
+		if err != nil {
+			return nil, err
+		}
+		// Open the connection and build the guard's tokenizer now, so the
+		// first query after boot does not pay for either.
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := tj.Warm(ctx); err != nil {
+				logger.Warn("judge: warm-up failed; the first request will open its own connection", "err", err)
+			}
+		}()
+		j = tj
+	}
 	// The limiter sits inside retry: each attempt takes a slot, and the
 	// failure that triggers a retry has already narrowed the limit.
 	return retry.NewJudge(retry.Config{MaxRetries: 3})(limit.Judge(lim)(j)), nil
+}
+
+// geminiRequestLogger is judgeRequestLogger for the Gemini Decision
+// judge, whose trace carries the same fields.
+func geminiRequestLogger(logger *slog.Logger) func(geminijudge.RequestTrace) {
+	log := judgeRequestLogger(logger)
+	return func(tr geminijudge.RequestTrace) {
+		log(typesafe.RequestTrace{
+			Model: tr.Model, Questions: tr.Questions, StateBytes: tr.StateBytes, BodyBytes: tr.BodyBytes,
+			Prepare: tr.Prepare, Connect: tr.Connect, ConnReused: tr.ConnReused, FirstByte: tr.FirstByte,
+			Total: tr.Total, StatusCode: tr.StatusCode, InputTokens: tr.InputTokens, Err: tr.Err,
+		})
+	}
 }
 
 // judgeSlowPrepare is local work before a Judge request goes on the
@@ -655,8 +686,17 @@ func envModelSettings(cfg config.Config) models.Settings {
 		g.AnswerModel = cfg.Models.AnswerModel
 		out.Generative = g
 	}
-	if ts := l.Judge.TypeSafe; ts.APIKey != "" {
-		out.Judge = &models.JudgeSettings{APIKey: ts.APIKey, BaseURL: ts.BaseURL, Model: ts.Model}
+	switch l.Judge.JudgeDriver() {
+	case "typesafe":
+		ts := l.Judge.TypeSafe
+		out.Judge = &models.JudgeSettings{Provider: models.JudgeTypeSafe, APIKey: ts.APIKey, BaseURL: ts.BaseURL, Model: ts.Model}
+	case "gemini":
+		// No key to wait for: choosing the driver is the configuration, as
+		// for the vertex generative driver. Credentials are checked when
+		// the Judge is built.
+		g := l.Judge.Gemini
+		out.Judge = &models.JudgeSettings{Provider: models.JudgeGemini, Model: g.Model, Project: g.Project,
+			Location: g.Location, Priority: g.Priority, QuotaProject: g.QuotaProject}
 	}
 	return out
 }
@@ -673,7 +713,7 @@ func logModelStatus(logger *slog.Logger, st models.Status) {
 			"error", st.Generative.Error)
 	}
 	if st.Judge.Configured {
-		logger.Info("judge: typesafe enabled — TOC stage and judgewalk retrieval run on the Judge", "source", st.Judge.Source)
+		logger.Info("judge: enabled — TOC stage and judgewalk retrieval run on the Judge", "provider", st.Judge.Provider, "source", st.Judge.Source)
 	} else {
 		logger.Warn("judge: none configured — TOC judgements run on the generative driver, one call per page; pincites are chosen lexically", "error", st.Judge.Error)
 	}

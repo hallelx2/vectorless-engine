@@ -199,6 +199,7 @@ To reproduce the FinanceBench runs, see `cmd/navbench`, `cmd/tocdump` and the ha
 
 - **Jev is a hosted API.** It is TypeSafe's System One model (`jev-latest`, endpoint `api.typesafe.ai/v1/systemone`). System One models make fast, structured decisions and write no prose. One call carries a shared state and N typed questions: yes/no with a probability, a choice among options with the distribution, or a position on an ordered scale. It costs $0.042 per million input tokens and output is free. Its size is not published. With a key set, document text is sent to TypeSafe, so "nothing leaves your network" is not true.
 - **Set the key** with `TYPESAFE_API_KEY` (or `VLE_TYPESAFE_API_KEY` / `VLS_TYPESAFE_API_KEY`). `TYPESAFE_BASE_URL` and `TYPESAFE_MODEL` override the endpoint and model.
+- **Or use Google's Gemini Decision 2** as the Judge: `llm.judge.driver: gemini` (env `VLS_LLM_JUDGE_DRIVER=gemini` / `VLE_LLM_JUDGE_DRIVER=gemini`), with `llm.judge.gemini.project`, `location` (`us` by default, or `eu`, `global`), `priority` and `quota_project` (`VLS_LLM_JUDGE_GEMINI_*`). It is the same kind of model on Google's Decisions API (`gemini-decision-2`, Preview), authenticated by Application Default Credentials, at $0.11 per million input tokens on `us`/`eu` ($0.10 on `global`) with output free. Document text is then sent to Google. An explicit driver wins over a `TYPESAFE_API_KEY` that happens to be set; with no driver, a TypeSafe key selects Jev as before. The dashboard's stored structure-model settings take a `provider` of `typesafe` or `gemini`.
 - **Without a key** the engine still runs, but not the pipeline measured above:
   - Ingest runs the contents-page decisions on your generative model, one call per page. It is minutes slower on long filings, and leaf splitting is off.
   - `judgewalk` falls back to `treewalk`, where your chat model walks the pages in up to eight generative hops.
@@ -309,7 +310,7 @@ A single Go binary with pluggable boundaries:
 | **Storage** | Local filesystem · S3-compatible (R2, MinIO, B2, Spaces) · Google Cloud Storage |
 | **Queue**   | River (Postgres) · Asynq (Redis) · QStash (serverless) |
 | **Generative model** | Anthropic · OpenAI · Gemini, and Anthropic-compatible gateways (GLM on z.ai), through [llmgate](https://github.com/hallelx2/llmgate) |
-| **Judge** | TypeSafe Jev through llmgate's Judge interface |
+| **Judge** | TypeSafe Jev or Google Gemini Decision 2, through llmgate's Judge interface |
 | **Retrieval** | `judgewalk` (the pipeline above) · `treewalk` (generative page walk) · `auto` (the config default) · `single-pass` · `chunked-tree` · `agentic` |
 | **Ingest mode** | `toc` (the pipeline above) · `minimal` (parse and store, seconds) · `full` (adds the older generative per-section summaries and enrichment) |
 

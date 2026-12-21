@@ -14,8 +14,8 @@ require (
 	github.com/aws/smithy-go v1.25.0
 	github.com/go-chi/chi/v5 v5.2.5
 	github.com/google/uuid v1.6.0
-	github.com/hallelx2/llmgate v0.5.1-0.20261220151351-5e8d145c9c17
-	github.com/hallelx2/pdftable v0.4.0
+	github.com/hallelx2/llmgate v0.5.1-0.20261221111140-f27822bc7cf0
+	github.com/hallelx2/pdftable v0.4.1-0.20261220190818-93c5b726c5b9
 	github.com/hibiken/asynq v0.26.0
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/ledongthuc/pdf v0.0.0-20250511090121-5959a4027728
